@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Optional
 
 from box import contracts as C
-from box.world import World
+from box.world import World, execute_step
 
-from .skills_runtime import discover_skills, preview_step
+from .skills_runtime import call_skill, discover_skills
 
 
 def validate_plan(
@@ -56,7 +56,10 @@ def validate_plan(
             problems.append(f"第 {idx} 步 ({sname}) 参数不合法: {'; '.join(arg_errs)}")
             break
 
-        res = preview_step(sim_world, robot_id, step, skills, plugin_registry)
+        if sname in plugin_registry:
+            res = call_skill(dirs, sim_world, robot_id, sname, sargs)
+        else:
+            res = execute_step(sim_world, robot_id, step, skills)
 
         if not res["ok"]:
             problems.append(

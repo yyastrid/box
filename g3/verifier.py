@@ -14,9 +14,9 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from box import contracts as C
-from box.world import World, goal_satisfied
+from box.world import World, execute_step, goal_satisfied
 
-from .skills_runtime import discover_skills, preview_step
+from .skills_runtime import call_skill, discover_skills
 from .validator import validate_plan
 
 # 第三组 R5 实验中使用的本地实验性错误码（不修改共用 box/contracts.py）
@@ -171,7 +171,10 @@ def simulate_on_copy(
     w = World(scene)
     for i, step in enumerate(steps):
         sname = step.get("skill")
-        res = preview_step(w, robot_id, step, skills, plugin_reg)
+        if sname in plugin_reg:
+            res = call_skill(dirs, w, robot_id, sname, step.get("args", {}))
+        else:
+            res = execute_step(w, robot_id, step, skills)
         if not res["ok"]:
             return False, w, f"第 {i} 步 ({sname}) 失败 [{res['error_code']}]: {res['detail']}"
     return True, w, None

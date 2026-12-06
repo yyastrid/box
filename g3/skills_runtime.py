@@ -1,47 +1,33 @@
 """组三：skill 插件扫描器与受控执行引擎（g3_skills）。"""
 from __future__ import annotations
 
+import copy
 import importlib.util
-import multiprocessing
-import time
-from multiprocessing.connection import Connection
+import threading
 from pathlib import Path
-from typing import Optional
+from types import ModuleType
+from typing import Any, Optional
 
 from box import contracts as C
-from box.world import World, execute_step
+from box.world import World
 
-_V0_SKILLS = {"navigate_to", "pick", "place", "speak", "wait"}
-
-
-def _failure(code: str, detail: str) -> dict:
-    return {"ok": False, "error_code": code, "detail": detail, "duration_s": 0.0}
+_MODULE_CACHE: dict[tuple[str, int], ModuleType] = {}
 
 
-def _run_plugin(
-    send: Connection, impl_path: Path, world: World, robot_id: str, args: dict
-) -> None:
-    """在子进程中加载插件并执行，回传结果与本次执行后的世界。"""
-    with send:
-        try:
-            spec = importlib.util.spec_from_file_location("_box_skill_plugin", impl_path)
-            if spec is None or spec.loader is None:
-                raise ImportError(f"无法加载 skill 实现文件: {impl_path}")
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            result = module.run(world, robot_id, args)
-            if result.get("ok"):
-                result = {
-                    "ok": True,
-                    "error_code": None,
-                    "detail": str(result.get("detail", "")),
-                    "duration_s": round(float(result.get("duration_s", 0.0)), 3),
-                }
-                send.send((result, world))
-            else:
-                send.send((_failure(result.get("error_code") or C.E_BAD_ARGS, str(result.get("detail", ""))), None))
-        except Exception as exc:
-            send.send((_failure(C.E_INJECTED, f"skill 执行异常: {exc}"), None))
+def _load_impl_module(impl_path: Path, skill_name: str) -> ModuleType:
+    resolved = str(impl_path.resolve())
+    mtime_ns = impl_path.stat().st_mtime_ns
+    key = (resolved, mtime_ns)
+    if key in _MODULE_CACHE:
+        return _MODULE_CACHE[key]
+    mod_name = f"_box_skill_plugin_{skill_name}_{ abs(hash(resolved)) }"
+    spec = importlib.util.spec_from_file_location(mod_name, impl_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"无法加载 skill 实现文件: {impl_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _MODULE_CACHE[key] = module
+    return module
 
 
 def discover_skills(skills_dirs: list[Path]) -> dict[str, tuple[dict, Path]]:
@@ -80,68 +66,80 @@ def call_skill(
     timeout_s: float = 10.0,
     inject: Optional[str] = None,
 ) -> dict:
-    """执行单个 skill，成功时提交世界状态，超时则终止执行进程。"""
+    """执行单个 skill：支持故障注入、参数校验、超时中止与失败零状态污染保证。"""
     if inject is not None:
-        return _failure(inject, f"故障注入: {inject}")
+        return {
+            "ok": False,
+            "error_code": inject,
+            "detail": f"故障注入: {inject}",
+            "duration_s": 0.0,
+        }
 
-    plugin = discover_skills(skills_dirs).get(name)
-    if plugin is None:
-        return _failure(C.E_UNKNOWN_SKILL, f"没有名为 {name!r} 的 skill")
-    return _call_plugin(world, robot_id, args, plugin, timeout_s)
+    registry = discover_skills(skills_dirs)
+    if name not in registry:
+        return {
+            "ok": False,
+            "error_code": C.E_UNKNOWN_SKILL,
+            "detail": f"没有名为 {name!r} 的 skill",
+            "duration_s": 0.0,
+        }
 
-
-def _call_plugin(
-    world: World, robot_id: str, args: dict, plugin: tuple[dict, Path], timeout_s: float = 10.0
-) -> dict:
-    spec, impl_path = plugin
+    spec, impl_path = registry[name]
     arg_errs = C.args_errors(args, spec)
     if arg_errs:
-        return _failure(C.E_BAD_ARGS, "; ".join(arg_errs))
+        return {
+            "ok": False,
+            "error_code": C.E_BAD_ARGS,
+            "detail": "; ".join(arg_errs),
+            "duration_s": 0.0,
+        }
 
-    timeout = f"skill {spec['name']!r} 执行超过 {timeout_s} 秒超时中止"
-    if timeout_s <= 0:
-        return _failure(C.E_TIMEOUT, timeout)
+    module = _load_impl_module(impl_path, name)
+    tmp_world = copy.deepcopy(world)
+    outcome: dict[str, Any] = {}
 
-    context = multiprocessing.get_context("spawn")
-    receive, send = context.Pipe(duplex=False)
-    worker = context.Process(target=_run_plugin, args=(send, impl_path, world, robot_id, args), daemon=True)
-    deadline = time.monotonic() + timeout_s
-    try:
-        worker.start()
-        send.close()
-        if not receive.poll(max(0.0, deadline - time.monotonic())):
-            return _failure(C.E_TIMEOUT, timeout)
-        result, updated_world = receive.recv()
-        if time.monotonic() >= deadline:
-            return _failure(C.E_TIMEOUT, timeout)
-    except (EOFError, OSError) as exc:
-        return _failure(C.E_INJECTED, f"skill 进程异常: {exc}")
-    finally:
-        if worker.pid is not None:
-            if worker.is_alive():
-                worker.kill()
-            worker.join()
-        worker.close()
-        receive.close()
-        send.close()
+    def _runner() -> None:
+        try:
+            outcome["res"] = module.run(tmp_world, robot_id, args)
+        except BaseException as exc:  # noqa: BLE001
+            outcome["exc"] = exc
 
-    if result["ok"]:
-        world.__dict__.update(vars(updated_world))
-    return result
+    worker = threading.Thread(target=_runner, daemon=True)
+    worker.start()
+    worker.join(timeout=timeout_s)
 
+    if worker.is_alive():
+        return {
+            "ok": False,
+            "error_code": C.E_TIMEOUT,
+            "detail": f"skill {name!r} 执行超过 {timeout_s} 秒超时中止",
+            "duration_s": 0.0,
+        }
 
-def preview_step(
-    world: World,
-    robot_id: str,
-    step: dict,
-    skills: list[dict],
-    registry: dict[str, tuple[dict, Path]],
-) -> dict:
-    """用规范语义预演内置技能，用插件本身预演新增或覆盖的技能。"""
-    name = step.get("skill")
-    plugin = registry.get(name)
-    if plugin is None or (
-        name in _V0_SKILLS and plugin[1].resolve() == (C.ROOT / "skills" / name / "impl.py").resolve()
-    ):
-        return execute_step(world, robot_id, step, skills)
-    return _call_plugin(world, robot_id, step.get("args", {}), plugin)
+    if "exc" in outcome:
+        raise outcome["exc"]
+
+    res = outcome.get("res") or {}
+    if not res.get("ok"):
+        return {
+            "ok": False,
+            "error_code": res.get("error_code") or C.E_BAD_ARGS,
+            "detail": str(res.get("detail", "")),
+            "duration_s": 0.0,
+        }
+
+    # 仅在执行成功时将沙盒副本的状态写回原 world，确保失败或超时绝不污染世界状态
+    world.scene = tmp_world.scene
+    world.loc_xy = tmp_world.loc_xy
+    world.objects = tmp_world.objects
+    world.robots = tmp_world.robots
+    world.durations = tmp_world.durations
+    world.clock = tmp_world.clock
+    world.log = tmp_world.log
+
+    return {
+        "ok": True,
+        "error_code": None,
+        "detail": str(res.get("detail", "")),
+        "duration_s": round(float(res.get("duration_s", 0.0)), 3),
+    }
