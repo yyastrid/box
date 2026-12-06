@@ -1,0 +1,82 @@
+[
+  {
+    "id": "sm_h01",
+    "goals": [],
+    "missing": [
+      "无法判断条件“仓库里的红色箱子比工具箱轻”"
+    ]
+  },
+  {
+    "id": "sm_h02",
+    "goals": [
+      {
+        "object_at": [
+          "cup",
+          "central"
+        ]
+      }
+    ],
+    "missing": []
+  },
+  {
+    "id": "sm_h03",
+    "goals": [
+      {
+        "object_at": [
+          "folder",
+          "lab_b"
+        ]
+      }
+    ],
+    "missing": []
+  },
+  {
+    "id": "sm_h04",
+    "goals": [],
+    "missing": [
+      "未能从指令中提取出明确的可验证目标状态"
+    ]
+  },
+  {
+    "id": "sm_h05",
+    "goals": [],
+    "missing": [
+      "无法确定“挑更重的那件送到A实验室”中要搬的物体或送达地点"
+    ]
+  },
+  {
+    "id": "sm_h06",
+    "goals": [],
+    "missing": [
+      "无法识别要搬的物体“它改”"
+    ]
+  },
+  {
+    "id": "sm_h07",
+    "goals": [
+      {
+        "object_at": [
+          "blue_box",
+          "meeting"
+        ]
+      },
+      {
+        "object_at": [
+          "cup",
+          "meeting"
+        ]
+      },
+      {
+        "robot_at": "lab_b"
+      }
+    ],
+    "missing": []
+  },
+  {
+    "id": "sm_h08",
+    "goals": [],
+    "missing": [
+      "无法判断条件“会议室的笔记本电脑比红色箱子轻”"
+    ]
+  }
+]
