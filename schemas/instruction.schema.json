@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "指令集里的一条",
+  "type": "object",
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9_]+$"},
+    "split": {"enum": ["tune", "report"]},
+    "robot": {"type": "string"},
+    "category": {"enum": ["single", "multi", "colloquial", "infeasible"]},
+    "instruction": {"type": "string", "minLength": 1},
+    "feasible": {"type": "boolean"},
+    "why_infeasible": {"enum": ["too_heavy", "unknown_object", "unknown_location", "no_skill"]},
+    "goal": {"type": "array"},
+    "reference_plan": {"type": "array"},
+    "author": {"type": "string"}
+  },
+  "required": ["id", "split", "robot", "category", "instruction", "feasible", "goal", "reference_plan"],
+  "additionalProperties": false
+}

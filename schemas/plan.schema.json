@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "决策模块的输出：skill 调用序列",
+  "type": "object",
+  "properties": {
+    "feasible": {"type": "boolean", "description": "这台机器人能否完成这条指令"},
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "skill": {"type": "string"},
+          "args": {"type": "object"}
+        },
+        "required": ["skill", "args"],
+        "additionalProperties": false
+      }
+    },
+    "reason": {"type": "string", "description": "简短说明；feasible 为 false 时必须写明做不到的原因"}
+  },
+  "required": ["feasible", "steps", "reason"],
+  "additionalProperties": false,
+  "if": {"properties": {"feasible": {"const": false}}},
+  "then": {"properties": {"steps": {"maxItems": 0}, "reason": {"minLength": 1}}},
+  "else": {"properties": {"steps": {"minItems": 1}}}
+}

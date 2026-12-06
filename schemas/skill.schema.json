@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "skill 说明书 v0（沿用 MCP 工具定义，扩展放在 _meta）",
+  "type": "object",
+  "properties": {
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "title": {"type": "string"},
+    "description": {"type": "string", "minLength": 1},
+    "inputSchema": {
+      "type": "object",
+      "properties": {"type": {"const": "object"}},
+      "required": ["type"]
+    },
+    "_meta": {
+      "type": "object",
+      "properties": {
+        "failure_codes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {"code": {"type": "string", "pattern": "^E_[A-Z_]+$"}, "when": {"type": "string"}},
+            "required": ["code", "when"]
+          }
+        },
+        "duration": {"type": "string"}
+      },
+      "required": ["failure_codes"]
+    }
+  },
+  "required": ["name", "description", "inputSchema", "_meta"]
+}

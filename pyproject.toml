@@ -1,0 +1,15 @@
+[project]
+name = "box-demo0"
+version = "0.1.0"
+description = "协作盒子第一版 demo（赛博形态验证）起始包"
+requires-python = ">=3.10"
+dependencies = ["jsonschema>=4.18"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.uv]
+package = false

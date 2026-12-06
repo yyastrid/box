@@ -1,0 +1,19 @@
+{
+  "name": "place",
+  "title": "放下物体",
+  "description": "把手上的物体放在机器人当前所在的地点。",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "_meta": {
+    "failure_codes": [
+      {
+        "code": "E_HANDS_EMPTY",
+        "when": "手上没有物体"
+      }
+    ],
+    "duration": "5 秒"
+  }
+}

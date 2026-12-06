@@ -1,0 +1,33 @@
+{
+  "version": "0.1",
+  "name": "实验楼送物（第一版 demo 统一场景）",
+  "notes": [
+    "坐标单位是米，两点之间按直线距离计算（第一版不考虑墙和障碍物）。",
+    "用户（发指令的人）一直在中央台；指令里的“我这儿”“给我”“拿过来”都指中央台。",
+    "每台机器人一次只能拿一件物体；物体重量超过机器人的载重就拿不起来。",
+    "固定耗时：pick 5 秒，place 5 秒，speak 2 秒；navigate_to 的耗时 = 距离 / 速度；wait 的耗时 = 参数秒数。"
+  ],
+  "locations": [
+    {"id": "central", "name": "中央台", "xy": [0, 0]},
+    {"id": "storage", "name": "仓库", "xy": [12, 0]},
+    {"id": "lab_a", "name": "A实验室", "xy": [12, 9]},
+    {"id": "lab_b", "name": "B实验室", "xy": [0, 9]},
+    {"id": "meeting", "name": "会议室", "xy": [6, 15]}
+  ],
+  "objects": [
+    {"id": "red_box", "name": "红色箱子", "weight_kg": 3.0, "at": "storage"},
+    {"id": "toolkit", "name": "工具箱", "weight_kg": 4.5, "at": "storage"},
+    {"id": "blue_box", "name": "蓝色箱子", "weight_kg": 0.8, "at": "lab_a"},
+    {"id": "cup", "name": "水杯", "weight_kg": 0.3, "at": "lab_b"},
+    {"id": "folder", "name": "文件夹", "weight_kg": 0.2, "at": "central"},
+    {"id": "laptop", "name": "笔记本电脑", "weight_kg": 1.5, "at": "meeting"}
+  ],
+  "people": [
+    {"id": "user", "name": "用户", "at": "central"}
+  ],
+  "robots": [
+    {"id": "box_a", "name": "盒子A（重载小车）", "start": "central", "speed_mps": 0.8, "payload_kg": 5.0},
+    {"id": "box_b", "name": "盒子B（轻型小车）", "start": "lab_b", "speed_mps": 1.0, "payload_kg": 1.0}
+  ],
+  "durations_s": {"pick": 5, "place": 5, "speak": 2}
+}

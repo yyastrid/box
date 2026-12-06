@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "盒子之间、盒子与中央之间的一条消息（协议 v0：中央发任务，盒子之间协商）",
+  "type": "object",
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "type": {
+      "enum": [
+        "TASK",
+        "BID",
+        "CLAIM",
+        "RESULT",
+        "HEARTBEAT"
+      ]
+    },
+    "msg_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "from": {
+      "type": "string",
+      "minLength": 1
+    },
+    "to": {
+      "type": "string",
+      "minLength": 1,
+      "description": "接收方编号；\"*\" 表示广播"
+    },
+    "task_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ts": {
+      "type": "number",
+      "description": "发送时刻（Unix 秒）"
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "v",
+    "type",
+    "msg_id",
+    "from",
+    "to",
+    "task_id",
+    "ts",
+    "payload"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "TASK"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "subtask",
+              "scene"
+            ],
+            "properties": {
+              "scene": {
+                "type": "object",
+                "description": "中央当前的权威场景快照"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "BID"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "cost_s"
+            ],
+            "properties": {
+              "cost_s": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "description": "盒子把自己的报价群发给其他盒子和中央"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "CLAIM"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "cost_s"
+            ],
+            "properties": {
+              "cost_s": {
+                "type": "number"
+              }
+            },
+            "description": "中标的盒子宣布：这件活我来做（群发）"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "RESULT"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "ok",
+              "error_code",
+              "duration_s",
+              "state"
+            ],
+            "properties": {
+              "state": {
+                "type": "object",
+                "required": [
+                  "robot",
+                  "objects"
+                ],
+                "description": "做完（或失败停下）时的状态：box.world.report_state 的格式",
+                "properties": {
+                  "robot": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "at",
+                      "holding"
+                    ]
+                  },
+                  "objects": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "HEARTBEAT"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "state"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

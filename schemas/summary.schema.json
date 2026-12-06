@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "一次协作运行的汇总（组二输出）",
+  "type": "object",
+  "properties": {
+    "assignments": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "description": "task_id -> 最终负责的盒子；没人能做或因依赖失败而跳过时为 null"
+    },
+    "results": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration_s": {
+            "type": "number"
+          },
+          "by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "error_code",
+          "duration_s",
+          "by"
+        ]
+      }
+    },
+    "offline": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "运行中被判定掉线的盒子"
+    },
+    "messages": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "bytes": {
+          "type": "integer"
+        },
+        "by_type": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "count",
+        "bytes",
+        "by_type"
+      ]
+    },
+    "wall_time_s": {
+      "type": "number"
+    },
+    "objects": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "description": "运行结束时中央权威场景里各物体的位置"
+    }
+  },
+  "required": [
+    "assignments",
+    "results",
+    "offline",
+    "messages",
+    "wall_time_s",
+    "objects"
+  ]
+}

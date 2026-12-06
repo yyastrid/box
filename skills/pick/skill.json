@@ -1,0 +1,39 @@
+{
+  "name": "pick",
+  "title": "拿起物体",
+  "description": "拿起机器人当前所在地点的一件物体。机器人手上必须是空的，物体重量不能超过机器人的载重。",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "object": {
+        "type": "string",
+        "description": "物体编号"
+      }
+    },
+    "required": [
+      "object"
+    ],
+    "additionalProperties": false
+  },
+  "_meta": {
+    "failure_codes": [
+      {
+        "code": "E_UNKNOWN_TARGET",
+        "when": "物体编号不存在"
+      },
+      {
+        "code": "E_HANDS_FULL",
+        "when": "手上已经拿着别的物体"
+      },
+      {
+        "code": "E_NOT_HERE",
+        "when": "物体不在机器人当前所在的地点"
+      },
+      {
+        "code": "E_TOO_HEAVY",
+        "when": "物体重量超过机器人的载重"
+      }
+    ],
+    "duration": "5 秒"
+  }
+}

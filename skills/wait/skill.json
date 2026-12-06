@@ -1,0 +1,24 @@
+{
+  "name": "wait",
+  "title": "原地等待",
+  "description": "在当前位置等待若干秒。",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "seconds": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 600,
+        "description": "等待秒数"
+      }
+    },
+    "required": [
+      "seconds"
+    ],
+    "additionalProperties": false
+  },
+  "_meta": {
+    "failure_codes": [],
+    "duration": "参数给出的秒数"
+  }
+}

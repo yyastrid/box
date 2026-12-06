@@ -1,0 +1,62 @@
+{
+  "version": "0.1",
+  "notes": "中央下发的子任务（已人工拆好）。text 是给盒子大模型看的一句话；spec 是同一件事的结构化写法，第一版协商用它按规则报价；depends_on 列出必须先成功完成的子任务。",
+  "subtasks": [
+    {
+      "task_id": "t1",
+      "text": "把仓库的红色箱子送到A实验室",
+      "spec": {
+        "object": "red_box",
+        "to": "lab_a"
+      },
+      "depends_on": []
+    },
+    {
+      "task_id": "t2",
+      "text": "把B实验室的水杯送到中央台",
+      "spec": {
+        "object": "cup",
+        "to": "central"
+      },
+      "depends_on": []
+    },
+    {
+      "task_id": "t3",
+      "text": "把中央台的文件夹送到B实验室",
+      "spec": {
+        "object": "folder",
+        "to": "lab_b"
+      },
+      "depends_on": []
+    },
+    {
+      "task_id": "t4",
+      "text": "把A实验室的蓝色箱子送到会议室",
+      "spec": {
+        "object": "blue_box",
+        "to": "meeting"
+      },
+      "depends_on": []
+    },
+    {
+      "task_id": "t5",
+      "text": "把会议室的笔记本电脑送到中央台",
+      "spec": {
+        "object": "laptop",
+        "to": "central"
+      },
+      "depends_on": []
+    },
+    {
+      "task_id": "t6",
+      "text": "把B实验室的文件夹送到会议室",
+      "spec": {
+        "object": "folder",
+        "to": "meeting"
+      },
+      "depends_on": [
+        "t3"
+      ]
+    }
+  ]
+}

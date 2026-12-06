@@ -1,0 +1,23 @@
+{
+  "name": "speak",
+  "title": "告诉用户",
+  "description": "给用户发一句话（例如任务完成的通知）。不受机器人位置限制。",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "minLength": 1,
+        "description": "要告诉用户的话"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  },
+  "_meta": {
+    "failure_codes": [],
+    "duration": "2 秒"
+  }
+}

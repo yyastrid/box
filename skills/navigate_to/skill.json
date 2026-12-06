@@ -1,0 +1,27 @@
+{
+  "name": "navigate_to",
+  "title": "移动到地点",
+  "description": "让机器人移动到场景中的某个地点。地点必须用场景里的地点编号（如 storage）。",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "location": {
+        "type": "string",
+        "description": "目标地点编号"
+      }
+    },
+    "required": [
+      "location"
+    ],
+    "additionalProperties": false
+  },
+  "_meta": {
+    "failure_codes": [
+      {
+        "code": "E_UNKNOWN_TARGET",
+        "when": "地点编号不存在"
+      }
+    ],
+    "duration": "距离 / 机器人速度；已在目标地点时为 0"
+  }
+}

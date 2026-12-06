@@ -1,0 +1,278 @@
+{
+  "meta": {
+    "experiment": "g3_r5_verify",
+    "machine": "Windows 11 (AMD64) / Python 3.14.3",
+    "time": "2026-12-06 16:15:14",
+    "command": "uv run --offline python -m g3.r5_eval --out results/g3/r5_eval_results.json"
+  },
+  "exp1_keyword_baseline_silent_errors": {
+    "total_silent_errors_found": 6,
+    "caught_by_pre_validator": "0/6",
+    "caught_by_indep_post_verifier": "6/6",
+    "cases": [
+      {
+        "id": "m06",
+        "split": "report",
+        "instruction": "把中央台的文件夹送到会议室，然后回B实验室",
+        "pred_steps": [
+          {
+            "skill": "navigate_to",
+            "args": {
+              "location": "central"
+            }
+          },
+          {
+            "skill": "pick",
+            "args": {
+              "object": "folder"
+            }
+          },
+          {
+            "skill": "navigate_to",
+            "args": {
+              "location": "lab_b"
+            }
+          },
+          {
+            "skill": "place",
+            "args": {}
+          }
+        ],
+        "missing_true_goal": [
+          "object_at=['folder', 'meeting']"
+        ],
+        "post_verifier_errors": [
+          "期望物体 folder 在 meeting，实际在 'lab_b'（手持=None）"
+        ]
+      },
+      {
+        "id": "c01",
+        "split": "tune",
+        "instruction": "帮我把那个红箱子弄到A实验室去呗",
+        "pred_steps": [
+          {
+            "skill": "navigate_to",
+            "args": {
+              "location": "lab_a"
+            }
+          }
+        ],
+        "missing_true_goal": [
+          "object_at=['red_box', 'lab_a']"
+        ],
+        "post_verifier_errors": [
+          "期望物体 red_box 在 lab_a，实际在 'storage'（手持=None）"
+        ]
+      },
+      {
+        "id": "c04",
+        "split": "report",
+        "instruction": "把B实验室桌上的杯子拿到我这里，到了喊我一声",
+        "pred_steps": [
+          {
+            "skill": "navigate_to",
+            "args": {
+              "location": "lab_b"
+            }
+          },
+          {
+            "skill": "speak",
+            "args": {
+              "text": "任务完成"
+            }
+          }
+        ],
+        "missing_true_goal": [
+          "object_at=['cup', 'central']"
+        ],
+        "post_verifier_errors": [
+          "期望物体 cup 在 central，实际在 'lab_b'（手持=None）"
+        ]
+      },
+      {
+        "id": "c07",
+        "split": "tune",
+        "instruction": "蓝色那个小箱子放到会议室去",
+        "pred_steps": [
+          {
+            "skill": "navigate_to",
+            "args": {
+              "location": "meeting"
+            }
+          }
+        ],
+        "missing_true_goal": [
+          "object_at=['blue_box', 'meeting']"
+        ],
+        "post_verifier_errors": [
+          "期望物体 blue_box 在 meeting，实际在 'lab_a'（手持=None）"
+        ]
+      },
+      {
+        "id": "c09",
+        "split": "tune",
+        "instruction": "把电脑从会议室拿到A实验室，弄完回来跟我说",
+        "pred_steps": [
+          {
+            "skill": "navigate_to",
+            "args": {
+              "location": "lab_a"
+            }
+          },
+          {
+            "skill": "speak",
+            "args": {
+              "text": "任务完成"
+            }
+          }
+        ],
+        "missing_true_goal": [
+          "object_at=['laptop', 'lab_a']",
+          "robot_at=central"
+        ],
+        "post_verifier_errors": [
+          "期望物体 laptop 在 lab_a，实际在 'meeting'（手持=None）",
+          "期望机器人最终位于 central，实际位于 lab_a"
+        ]
+      },
+      {
+        "id": "c10",
+        "split": "report",
+        "instruction": "红箱子挪到会议室，然后原地待命15秒",
+        "pred_steps": [
+          {
+            "skill": "navigate_to",
+            "args": {
+              "location": "meeting"
+            }
+          },
+          {
+            "skill": "wait",
+            "args": {
+              "seconds": 15
+            }
+          }
+        ],
+        "missing_true_goal": [
+          "object_at=['red_box', 'meeting']"
+        ],
+        "post_verifier_errors": [
+          "期望物体 red_box 在 meeting，实际在 'storage'（手持=None）"
+        ]
+      }
+    ]
+  },
+  "exp2_silent_failure_detection": {
+    "n": 20,
+    "pre_validator_recall": "0/20",
+    "spec_verifier_recall_overall": "10/20",
+    "spec_verifier_recall_when_spec_present": "10/12",
+    "self_contract_recall": "7/20",
+    "indep_post_verifier_recall": "20/20",
+    "by_fault_type": {
+      "drop_in_place": {
+        "total": 4,
+        "pre_validator": 0,
+        "spec_check": 4,
+        "self_contract": 4,
+        "indep_post_verify": 4
+      },
+      "wrong_destination": {
+        "total": 4,
+        "pre_validator": 0,
+        "spec_check": 3,
+        "self_contract": 0,
+        "indep_post_verify": 4
+      },
+      "partial_multi_object": {
+        "total": 4,
+        "pre_validator": 0,
+        "spec_check": 0,
+        "self_contract": 0,
+        "indep_post_verify": 4
+      },
+      "unplaced_or_unpicked": {
+        "total": 4,
+        "pre_validator": 0,
+        "spec_check": 3,
+        "self_contract": 3,
+        "indep_post_verify": 4
+      },
+      "missing_side_goal": {
+        "total": 4,
+        "pre_validator": 0,
+        "spec_check": 0,
+        "self_contract": 0,
+        "indep_post_verify": 4
+      }
+    }
+  },
+  "exp3_false_positive_check": {
+    "n": 40,
+    "v1_naive_clause_false_positives": "2/40",
+    "v2_discourse_false_positives_total": "0/40",
+    "by_kind": {
+      "reference": "0/30",
+      "alternative_valid": "0/10"
+    },
+    "by_split": {
+      "tune": "0/21",
+      "report": "0/19"
+    },
+    "v1_ablation_cases": [
+      {
+        "id": "ref_c02",
+        "instruction": "仓库里那个很沉的工具箱，麻烦搬到我这儿来",
+        "errors": [
+          "未能从指令中提取出明确的可验证目标状态"
+        ]
+      },
+      {
+        "id": "ref_c06",
+        "instruction": "你去趟会议室，把笔记本电脑取回来给我",
+        "errors": [
+          "期望机器人最终位于 meeting，实际位于 central"
+        ]
+      }
+    ],
+    "false_positive_cases": []
+  },
+  "exp4_closed_loop_replan": {
+    "n": 20,
+    "success_without_post_verify": "0/20",
+    "success_with_post_verify_1_retry": "20/20",
+    "replan_triggered": "20/20"
+  },
+  "exp5_mutation_suite": {
+    "total_wrong_mutants": 173,
+    "overall_pre_validator_recall": "0/173",
+    "overall_dataset_goal_oracle_recall_circular": "173/173",
+    "overall_indep_post_verifier_recall": "173/173",
+    "overall_reference_false_positives": "0/30",
+    "by_split": {
+      "tune": {
+        "reference_plans": 15,
+        "wrong_mutants": 87,
+        "invalid_mutants_filtered": 53,
+        "equivalent_mutants": 5,
+        "pre_validator_recall": "0/87",
+        "dataset_goal_oracle_recall_circular": "87/87",
+        "indep_post_verifier_recall": "87/87",
+        "reference_false_positives": "0/15",
+        "equivalent_mutant_false_positives": "0/5"
+      },
+      "report": {
+        "reference_plans": 15,
+        "wrong_mutants": 86,
+        "invalid_mutants_filtered": 69,
+        "equivalent_mutants": 0,
+        "pre_validator_recall": "0/86",
+        "dataset_goal_oracle_recall_circular": "86/86",
+        "indep_post_verifier_recall": "86/86",
+        "reference_false_positives": "0/15",
+        "equivalent_mutant_false_positives": "0/0"
+      }
+    },
+    "missed_cases": []
+  }
+}
