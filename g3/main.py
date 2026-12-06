@@ -226,7 +226,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=0.0,
         help="运行指定秒数后停止，stub 模式只启动盒子，不自动派单",
     )
-    ap.add_argument("--verify-result", action="store_true", help="开启 R5 执行后送达目标核验（默认关闭）")
+    ap.add_argument("--verify-result", action="store_true", help="开启 R5 结果核验，依次采用任务 goal、送达 spec 或中文指令")
     ap.add_argument("--demo", action="store_true", help="在单机进程内跑一次双盒子 6 子任务完整演示并退出")
     ap.add_argument("--task", help="单盒子 stub 演示任务编号，默认 box_a 做 t1、box_b 做 t2")
     ap.add_argument("--timeout", type=float, default=30.0, help="stub 演示等待上限（秒）")

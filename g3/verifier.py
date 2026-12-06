@@ -9,8 +9,10 @@
 from __future__ import annotations
 
 import copy
+import math
 import re
 from ast import literal_eval
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -362,9 +364,14 @@ def verify_instruction_outcome(
         return [str(exc)]
     if not inferred_goal:
         return ["未能从指令中提取出明确的可验证目标状态"]
-    ok, missing = goal_satisfied(world, robot_id, inferred_goal)
-    if ok:
-        return []
+    return _goal_errors(world, robot_id, inferred_goal)
+
+
+def _goal_errors(world: World, robot_id: str, goal: list[dict]) -> list[str]:
+    try:
+        missing = verify_goal(world, robot_id, goal)["missing"]
+    except KeyError as exc:
+        return [f"执行后的场景缺少核验所需的实体或状态：{exc}"]
     details: list[str] = []
     for m in missing:
         if m.startswith("object_at="):
@@ -385,9 +392,94 @@ def verify_instruction_outcome(
     return details
 
 
+@dataclass(frozen=True)
+class VerificationTarget:
+    """本次任务确定的验收依据，预演、返工和实际结果核验都可以使用。"""
+
+    source: str
+    goal: list[dict]
+    error: Optional[str] = None
+
+    def check(self, world: World, robot_id: str, *, log_start: int = 0) -> dict:
+        if self.error:
+            missing = [self.error]
+        elif self.source == "spec":
+            obj, dest = self.goal[0]["object_at"]
+            delivery = verify_delivery(world, {"object": obj, "to": dest})
+            missing = [] if delivery["ok"] else [f"期望物体 {obj} 在 {dest}，实际在 {delivery['actual']!r}"]
+        else:
+            if log_start:
+                # 同一盒子连续接单时，前一单的发言和等待不能抵扣本单的要求。
+                world = copy.copy(world)
+                world.log = world.log[log_start:]
+            missing = _goal_errors(world, robot_id, self.goal)
+        return {"source": self.source, "ok": not missing, "missing": missing}
+
+
+def _annotation_error(goal: object, scene: dict) -> Optional[str]:
+    if not isinstance(goal, list):
+        return "任务标注 goal 应为目标列表"
+    objects = [o["id"] for o in scene["objects"]]
+    locations = [loc["id"] for loc in scene["locations"]]
+    for predicate in goal:
+        if not isinstance(predicate, dict) or len(predicate) != 1:
+            return f"任务标注中的目标格式错误：{predicate!r}"
+        (key, value), = predicate.items()
+        if key == "object_at":
+            valid = (isinstance(value, list) and len(value) == 2
+                     and value[0] in objects and value[1] in locations)
+        elif key == "robot_at":
+            valid = value in locations
+        elif key == "holding":
+            valid = value is None or value in objects
+        elif key == "told_user":
+            valid = value is True
+        elif key == "waited_min_s":
+            valid = (type(value) in (int, float) and value >= 0
+                     and (isinstance(value, int) or math.isfinite(value)))
+        else:
+            valid = False
+        if not valid:
+            return f"任务标注中的条件或场景实体无效：{predicate!r}"
+    return None
+
+
+def instruction_text(task: str | dict) -> str:
+    """题库条目使用 instruction，中央子任务使用 text。"""
+    return task if isinstance(task, str) else task.get("text") or task.get("instruction", "")
+
+
+def select_verification_target(task: str | dict, robot_id: str, scene: dict) -> VerificationTarget:
+    """仅使用任务方随本次任务提供的标注，按完整 goal、单件送达 spec、中文指令的顺序选取。"""
+    if not any(r["id"] == robot_id for r in scene.get("robots", [])):
+        return VerificationTarget("robot", [], f"任务场景中没有机器人 {robot_id}")
+    if isinstance(task, dict):
+        if task.get("robot", robot_id) != robot_id:
+            return VerificationTarget("robot", [], f"任务指定了 {task['robot']}，当前为 {robot_id}")
+        if task.get("feasible") is False:
+            reason = task.get("why_infeasible") or "任务方标为不可行"
+            return VerificationTarget("feasible", [], f"任务标注为不可行：{reason}")
+        goal = task.get("goal")
+        if goal is not None and goal != []:
+            error = _annotation_error(goal, scene)
+            return VerificationTarget("goal", [] if error else copy.deepcopy(goal), error)
+        spec = task.get("spec")
+        if spec is not None and spec != {}:
+            if not isinstance(spec, dict):
+                return VerificationTarget("spec", [], "中央送达标注 spec 应包含 object 和 to")
+            goal = [{"object_at": [spec.get("object"), spec.get("to")]}]
+            return VerificationTarget("spec", goal, _annotation_error(goal, scene))
+
+    try:
+        goal = _instruction_goals(instruction_text(task), scene, True, robot_id)
+    except _UnresolvedGoal as exc:
+        return VerificationTarget("instruction", [], str(exc))
+    return VerificationTarget("instruction", goal, None if goal else "未能从指令中提取出明确的可验证目标状态")
+
+
 def plan_with_post_verify(
     planner: Callable[[str, str, list[dict], dict], dict],
-    instruction: str,
+    instruction: str | dict,
     robot_id: str,
     skills: list[dict],
     scene: dict,
@@ -396,17 +488,23 @@ def plan_with_post_verify(
 ) -> dict:
     """带执行后预演核对与错误反馈重规划的包装器（可与组一大模型无缝组合）。
 
-    流程：调用 planner → 执行前校验 validate_plan → 沙盒跑完后做 verify_instruction_outcome →
-    若发现“每步合法但结果不对”，把差错原因拼进补充提示让 planner 重做一次。
+    传入题库条目或中央子任务时优先用任务方标注，传入原句时独立推导目标。
+    规划器接收中文指令；默认允许一次根据核验差错重新规划。
     """
-    prompt = instruction
+    target = select_verification_target(instruction, robot_id, scene)
+    if target.error and target.source != "instruction":
+        return {"feasible": False, "steps": [], "reason": target.error}
+    text = instruction_text(instruction)
+    prompt = text
     feedback = "没有生成通过核验的计划"
     for attempt in range(max_retries + 1):
         plan = planner(prompt, robot_id, skills, copy.deepcopy(scene))
         if not isinstance(plan, dict) or C.schema_errors(plan, "plan"):
             errors = ["规划器返回的计划格式不合法"]
         elif not plan["feasible"]:
-            return plan
+            if not isinstance(instruction, dict) or instruction.get("feasible") is not True:
+                return plan
+            errors = [f"任务方标注本题可行，但规划器回复不可行（{plan['reason']}）"]
         else:
             errors = validate_plan(plan, skills, scene, robot_id, skills_dirs=skills_dirs)
             if not errors:
@@ -414,7 +512,7 @@ def plan_with_post_verify(
                     scene, robot_id, plan["steps"], skills, skills_dirs=skills_dirs
                 )
                 if ok:
-                    errors = verify_instruction_outcome(instruction, sim_world, robot_id, scene)
+                    errors = target.check(sim_world, robot_id)["missing"]
                 else:
                     errors = [error or "沙盒执行失败"]
         if not errors:
@@ -422,5 +520,5 @@ def plan_with_post_verify(
         feedback = "；".join(errors)
 
         if attempt < max_retries:
-            prompt = f"{instruction}（注意：上一次计划存在错误——{feedback}，请修正并确保最终状态达标）"
+            prompt = f"{text}（注意：上一次计划存在错误——{feedback}，请修正并确保最终状态达标）"
     return {"feasible": False, "steps": [], "reason": f"未生成通过核验的计划。{feedback}"}

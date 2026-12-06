@@ -24,7 +24,7 @@ from box.world import (
 
 from .skills_runtime import call_skill, list_skills
 from .validator import validate_plan
-from .verifier import E_GOAL_MISMATCH, verify_delivery
+from .verifier import E_GOAL_MISMATCH, instruction_text, select_verification_target
 
 
 @dataclass
@@ -32,6 +32,7 @@ class _AuctionState:
     task_id: str
     subtask: dict
     scene: dict
+    bid_spec: dict
     bids: dict[str, Optional[float]] = field(default_factory=dict)
     deadline: float = 0.0
     settled: bool = False
@@ -157,6 +158,21 @@ class BoxAgent:
                             o.pop("held_by", None)
         return s
 
+    def _spec_for_bid(self, task: dict, scene: dict) -> Optional[dict]:
+        if task.get("robot", self.robot_id) != self.robot_id or task.get("feasible") is False:
+            return None
+        spec = task.get("spec") or {}
+        if not spec or (self.verify_result and task.get("goal")):
+            target = select_verification_target(task, self.robot_id, scene)
+            deliveries = [g["object_at"] for g in target.goal if "object_at" in g]
+            if not target.error and len(deliveries) == 1:
+                # v0 给这件送达报价。等待、汇报等附加条件仍随原任务参与完整验收。
+                obj, dest = deliveries[0]
+                spec = {**(spec if isinstance(spec, dict) else {}), "object": obj, "to": dest}
+        if not isinstance(spec, dict) or any(not isinstance(spec.get(k, ""), str) for k in ("object", "to")):
+            return None
+        return spec
+
     def _handle_task(self, msg: dict) -> None:
         task_id = msg.get("task_id")
         payload = msg.get("payload") or {}
@@ -171,7 +187,9 @@ class BoxAgent:
                 return
 
             bid_scene = self._effective_bid_scene(task_scene)
-            my_cost = self.bidder(subtask["spec"], dict(self.projected_state), bid_scene)
+            # 推导的报价参数不写回任务，验收仍能区别中央标注与中文推导。
+            bid_spec = self._spec_for_bid(subtask, bid_scene)
+            my_cost = self.bidder(bid_spec, dict(self.projected_state), bid_scene) if bid_spec is not None else None
 
             # 新一轮拍卖：清空上一轮（如掉线重派前）已结算的旧报价，合并本轮提前到达的同伴报价
             buffered = self._early_bids.pop(task_id, {})
@@ -182,6 +200,7 @@ class BoxAgent:
                 task_id=task_id,
                 subtask=subtask,
                 scene=task_scene,
+                bid_spec=bid_spec or {},
                 bids=bids,
                 deadline=time.monotonic() + self.bid_timeout_s,
                 settled=False,
@@ -232,7 +251,7 @@ class BoxAgent:
 
         my_cost = auction.bids[self.robot_id]
         assert my_cost is not None
-        spec = auction.subtask.get("spec") or {}
+        spec = auction.bid_spec
         if "to" in spec:
             self.projected_state = {
                 "robot_id": self.robot_id,
@@ -296,40 +315,42 @@ class BoxAgent:
         error_code: Optional[str],
         duration_s: float,
         touched_objects: list[str],
+        verification: Optional[dict] = None,
     ) -> None:
         with self._lock:
             for oid in touched_objects:
                 self.pending[oid] = task_id
             state = report_state(self.world, self.robot_id, touched_objects)
-        self.transport.send(
-            C.make_message(
-                "RESULT",
-                self.robot_id,
-                C.CENTRAL_ID,
-                task_id,
-                {
-                    "ok": ok,
-                    "error_code": error_code,
-                    "duration_s": round(float(duration_s), 3),
-                    "state": state,
-                },
-            )
-        )
+        payload = {
+            "ok": ok,
+            "error_code": error_code,
+            "duration_s": round(float(duration_s), 3),
+            "state": state,
+        }
+        if verification is not None:
+            payload["verification"] = verification
+        self.transport.send(C.make_message("RESULT", self.robot_id, C.CENTRAL_ID, task_id, payload))
 
     def _execute_subtask(self, subtask: dict, task_scene: dict) -> None:
         task_id = subtask["task_id"]
-        instruction = subtask["text"]
+        instruction = instruction_text(subtask)
 
         # 1. 用 sync_world 安全更新场景（保护本盒子刚改过但中央尚未合并的物体不被旧快照回滚）
         with self._lock:
             sync_world(self.world, task_scene, self.robot_id, self.pending)
             cur_scene = self.world.state()
+            log_start = len(self.world.log)
 
         skills = list_skills(self.skills_dirs)
+        target = select_verification_target(subtask, self.robot_id, cur_scene) if self.verify_result else None
+        if target and target.error and target.source != "instruction":
+            code = C.E_INFEASIBLE if target.source == "feasible" else E_GOAL_MISMATCH
+            self._send_result(task_id, False, code, 0.0, [], target.check(self.world, self.robot_id))
+            return
 
         # 2. 调用决策模块生成计划
         try:
-            plan = self.planner(instruction, self.robot_id, skills, cur_scene)
+            plan = self.planner(instruction, self.robot_id, skills, copy.deepcopy(cur_scene))
         except Exception:  # noqa: BLE001
             self._send_result(task_id, False, C.E_PLANNER, 0.0, [])
             return
@@ -339,6 +360,10 @@ class BoxAgent:
             return
 
         if plan["feasible"] is False:
+            if target and subtask.get("feasible") is True:
+                verification = {"source": target.source, "ok": False, "missing": ["任务标注为可行，规划器回复不可行"]}
+                self._send_result(task_id, False, E_GOAL_MISMATCH, 0.0, [], verification)
+                return
             self._send_result(task_id, False, C.E_INFEASIBLE, 0.0, [])
             return
 
@@ -346,6 +371,9 @@ class BoxAgent:
         problems = validate_plan(plan, skills, cur_scene, self.robot_id, skills_dirs=self.skills_dirs)
         if problems:
             self._send_result(task_id, False, C.E_INVALID_PLAN, 0.0, [])
+            return
+        if target and target.error:
+            self._send_result(task_id, False, E_GOAL_MISMATCH, 0.0, [], target.check(self.world, self.robot_id))
             return
 
         # 4. 一步步执行 skill
@@ -377,17 +405,13 @@ class BoxAgent:
             if self.time_scale > 0 and res["duration_s"] > 0:
                 self._stop_evt.wait(res["duration_s"] * self.time_scale)
 
-        # 5. 可选的执行后送达核验（R5：不回滚已执行动作，保留真实最终状态）
-        spec = subtask.get("spec") or {}
-        if self.verify_result and spec.get("object") and spec.get("to"):
+        # 5. 按执行前选定的目标核验本次任务，回报真实终态及验收来源。
+        verification = None
+        if target:
             with self._lock:
-                v = verify_delivery(self.world, spec)
-            if not v["ok"]:
-                self._send_result(task_id, False, E_GOAL_MISMATCH, total_duration, touched)
-                return
-
-        # 6. 全部成功，向中央回报最终结果与碰过的物体位置
-        self._send_result(task_id, True, None, total_duration, touched)
+                verification = target.check(self.world, self.robot_id, log_start=log_start)
+        ok = verification is None or verification["ok"]
+        self._send_result(task_id, ok, None if ok else E_GOAL_MISMATCH, total_duration, touched, verification)
 
     # ---- 周期心跳 ----
 
