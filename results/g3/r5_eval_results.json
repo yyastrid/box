@@ -2,7 +2,7 @@
   "meta": {
     "experiment": "g3_r5_verify",
     "machine": "Windows 11 (AMD64) / Python 3.14.3",
-    "time": "2026-12-06 16:15:14",
+    "time": "2026-12-06 17:47:34",
     "command": "uv run --offline python -m g3.r5_eval --out results/g3/r5_eval_results.json"
   },
   "exp1_keyword_baseline_silent_errors": {
@@ -270,6 +270,38 @@
         "dataset_goal_oracle_recall_circular": "86/86",
         "indep_post_verifier_recall": "86/86",
         "reference_false_positives": "0/15",
+        "equivalent_mutant_false_positives": "0/0"
+      }
+    },
+    "missed_cases": []
+  },
+  "exp6_r1_complex_instructions": {
+    "total_wrong_mutants": 83,
+    "overall_pre_validator_recall": "0/83",
+    "overall_dataset_goal_oracle_recall_circular": "83/83",
+    "overall_indep_post_verifier_recall": "83/83",
+    "overall_reference_false_positives": "0/11",
+    "by_split": {
+      "tune": {
+        "reference_plans": 5,
+        "wrong_mutants": 41,
+        "invalid_mutants_filtered": 46,
+        "equivalent_mutants": 0,
+        "pre_validator_recall": "0/41",
+        "dataset_goal_oracle_recall_circular": "41/41",
+        "indep_post_verifier_recall": "41/41",
+        "reference_false_positives": "0/5",
+        "equivalent_mutant_false_positives": "0/0"
+      },
+      "report": {
+        "reference_plans": 6,
+        "wrong_mutants": 42,
+        "invalid_mutants_filtered": 29,
+        "equivalent_mutants": 0,
+        "pre_validator_recall": "0/42",
+        "dataset_goal_oracle_recall_circular": "42/42",
+        "indep_post_verifier_recall": "42/42",
+        "reference_false_positives": "0/6",
         "equivalent_mutant_false_positives": "0/0"
       }
     },

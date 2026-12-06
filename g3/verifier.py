@@ -4,10 +4,11 @@
 提供三种核对模式供实验对比与实际接入：
 1. verify_subtask_spec：基于结构化子任务 spec（中央侧或盒子侧核对物体是否到达目的地并放下）；
 2. verify_self_contract：核对决策模块自报的 expected_goal（检验“言行不一”类漏步错误）；
-3. verify_instruction_postconditions：独立从原始中文指令抽取后置状态谓词并核对执行后世界状态（不依赖模型自审）。
+3. verify_instruction_outcome：从原始中文和任务开始时的场景抽取目标，核对沙盒终态。
 """
 from __future__ import annotations
 
+import copy
 import re
 from ast import literal_eval
 from pathlib import Path
@@ -34,10 +35,21 @@ _OBJECT_SYNONYMS: dict[str, tuple[str, ...]] = {
 
 _SPEAK_PATTERNS = ("告诉", "说一声", "跟我说", "通知", "喊我", "汇报")
 _USER_DEST_PATTERNS = ("给我", "我这儿", "我这里", "拿过来", "搬过来", "取回来", "拿回来")
-_CLAUSE_SPLIT_RE = re.compile(r"[，,；;。]|然后|接着|再(?=把|去|到|回)|完成后|放好后|弄完|到了(?=\S*喊|\S*说|\S*通知)")
-_DEST_PREP_RE = re.compile(r"(?:送到|搬到|拿到|弄到|挪到|放到|带到|送回|拿回|放回)")
-_SRC_PREP_RE = re.compile(r"从([^送搬拿弄挪放带,，]+?)(?:送到|搬到|拿到|弄到|挪到|放到|带到)")
-_MOVE_VERB_RE = re.compile(r"(?:去|到|前往|溜达到|回到|回)")
+_LOCATION_SYNONYMS = {"meeting": ("开会的地方", "开会的房间", "开会的地点")}
+_CLAUSE_SPLIT_RE = re.compile(
+    r"[，,；;。]|然后|接着|再(?=把|去|到|回)|完成后|放好后|弄完|办完以后|到了(?=\S*喊|\S*说|\S*通知)"
+)
+_DELIVERY_RE = re.compile(r"[送搬拿弄挪放带捎取交](?:到|回|给|过来)|送往")
+_MOVE_VERB_RE = re.compile(r"去|到|前往|回")
+_ORIGINAL_RE = re.compile(r"原本|原来|最初|起初")
+_EXTREME_RE = re.compile(r"最([沉重轻])")
+_THERE_RE = re.compile(r"那边|那儿|那里|同一(?:个)?地方")
+_START_RE = re.compile(r"起点|出发点|出发地|(?:最开始|最初|原来)出发的(?:地点|地方|位置)")
+_ABILITY_BRANCH_RE = re.compile(r"(?:^|[，,；;])(?:如果|若)?[拿搬](得动|不动)就")
+
+
+class _UnresolvedGoal(ValueError):
+    """给定指令与场景不足以确定验收目标。"""
 
 
 def _find_objects_in_text(text: str, scene: dict) -> list[str]:
@@ -59,96 +71,196 @@ def _find_objects_in_text(text: str, scene: dict) -> list[str]:
 def _find_locations_in_text(text: str, scene: dict) -> list[tuple[int, str]]:
     hits: list[tuple[int, str]] = []
     for loc in scene.get("locations", []):
-        pos = text.find(loc["name"])
-        if pos != -1:
-            hits.append((pos, loc["id"]))
-    hits.sort(key=lambda x: x[0])
-    return hits
+        names = (loc["name"],) + _LOCATION_SYNONYMS.get(loc["id"], ())
+        matches = [text.index(name) for name in names if name in text]
+        if matches:
+            hits.append((min(matches), loc["id"]))
+    return sorted(hits)
 
 
-def extract_postconditions(instruction: str, scene: dict, discourse_aware: bool = True) -> list[dict]:
-    """从单句中文指令独立推导预期后置状态谓词（格式兼容 box.world.goal_satisfied）。
+def _unique(ids: list[str], description: str) -> str:
+    if len(ids) != 1:
+        choices = "、".join(ids) or "无"
+        raise _UnresolvedGoal(f"无法唯一确定“{description}”，候选为{choices}")
+    return ids[0]
 
-    discourse_aware=True 时启用两项通用篇章状态机制（用于消除误报）：
-    1. 话题宾语继承（零指代消解）：前分句提出物体话题（如“仓库里那个工具箱，”）、后分句给出搬运动作（“麻烦搬到我这儿来”）时继承话题宾语；
-    2. 时序位置覆盖：前分句“去某地”只是取物途经点、后分句又将物品搬运至新地点时，清除已被后续移动覆盖的旧 robot_at 约束。
-    """
+
+def _objects_for(phrase: str, scene: dict, last_location: Optional[str] = None) -> list[str]:
+    named = _find_objects_in_text(phrase, scene)
+    extreme = _EXTREME_RE.search(phrase)
+    implicit_item = re.search(r"物品|物体|东西|设备|那件|那个|那样", phrase)
+    initial_item = _ORIGINAL_RE.search(phrase) and implicit_item and not named
+    if not (extreme or "唯一" in phrase or initial_item):
+        return named
+
+    candidates = scene["objects"]
+    locations = _find_locations_in_text(phrase, scene)
+    if locations:
+        source = _unique([loc for _, loc in locations], phrase)
+        candidates = [o for o in candidates if o["at"] == source]
+    elif _THERE_RE.search(phrase) and last_location is None:
+        raise _UnresolvedGoal(f"无法确定“{phrase}”指的地点")
+    elif last_location and not re.search(r"全楼|整栋楼|全场|所有地点", phrase):
+        candidates = [o for o in candidates if o["at"] == last_location]
+    if named:
+        candidates = [o for o in candidates if o["id"] in named]
+    if extreme and candidates:
+        choose = min if extreme[1] == "轻" else max
+        weight = choose(o["weight_kg"] for o in candidates)
+        candidates = [o for o in candidates if o["weight_kg"] == weight]
+    return [_unique([o["id"] for o in candidates], phrase)]
+
+
+def _robot(scene: dict, robot_id: Optional[str]) -> dict:
+    robots = [r for r in scene["robots"] if robot_id is None or r["id"] == robot_id]
+    if len(robots) != 1:
+        raise _UnresolvedGoal("判断载重或出发点需要指定执行这条指令的机器人")
+    return robots[0]
+
+
+def _can_lift(oid: str, scene: dict, robot_id: Optional[str]) -> bool:
+    obj = next(o for o in scene["objects"] if o["id"] == oid)
+    return obj["weight_kg"] <= _robot(scene, robot_id)["payload_kg"]
+
+
+def _active_branch(text: str, scene: dict, robot_id: Optional[str]) -> tuple[str, list[str]]:
+    """条件取值来自起始场景。条件中点过名的物体可供所选分支里的“它”引用。"""
+    ability = list(_ABILITY_BRANCH_RE.finditer(text))
+    if ability:
+        topic = _unique(_objects_for(text[:ability[0].start()], scene), "要搬动的物体")
+        can_lift = _can_lift(topic, scene, robot_id)
+        for i, branch in enumerate(ability):
+            if (branch[1] == "得动") == can_lift:
+                end = ability[i + 1].start() if i + 1 < len(ability) else len(text)
+                return text[branch.end():end], [topic]
+        raise _UnresolvedGoal("指令没有给出当前载重条件下要做的动作")
+
+    if not text.startswith(("如果", "假如", "若")):
+        return text, []
+    parts = re.split(r"[；;，,]?(?:否则|不然)", text, maxsplit=1)
+    branch = re.fullmatch(r"(?:如果|假如|若)(.+?)(?:[，,](?:那么|就)?|就)(.+)", parts[0])
+    if not branch:
+        raise _UnresolvedGoal("无法分辨条件和条件成立时的动作")
+    condition, action = branch.groups()
+    lift = re.fullmatch(r"(.+?)[拿搬](得动|不动)", condition)
+    if lift:
+        oid = _unique(_objects_for(lift[1], scene), lift[1])
+        satisfied = _can_lift(oid, scene, robot_id) == (lift[2] == "得动")
+    else:
+        relation = re.fullmatch(r"(.+?)(不在|在|没有|有)(.+)", condition)
+        if not relation:
+            raise _UnresolvedGoal(f"无法判断条件“{condition}”")
+        left, verb, right = relation.groups()
+        subject, place = (right, left) if verb in ("有", "没有") else (left, right)
+        oid = _unique(_objects_for(subject, scene), subject)
+        location = _unique([loc for _, loc in _find_locations_in_text(place, scene)], place)
+        obj = next(o for o in scene["objects"] if o["id"] == oid)
+        satisfied = (obj["at"] == location) == (verb in ("有", "在"))
+    if satisfied:
+        return action, [oid]
+    if len(parts) == 2:
+        return parts[1], [oid]
+    raise _UnresolvedGoal("条件未成立，指令没有给出后续动作")
+
+
+def _destination(
+    phrase: str, scene: dict, robot_id: Optional[str], user_at: str, last_location: Optional[str],
+) -> Optional[str]:
+    if _START_RE.search(phrase):
+        return _robot(scene, robot_id)["start"]
+    original = _ORIGINAL_RE.search(phrase)
+    if original and re.match(r"(?:所在|的?(?:那个|那间)?(?:房间|地方|地点|位置))", phrase[original.end():]):
+        oid = _unique(_find_objects_in_text(phrase[:original.start()], scene), phrase)
+        obj = next(o for o in scene["objects"] if o["id"] == oid)
+        if obj["at"] is None:
+            raise _UnresolvedGoal(f"任务开始时 {oid} 没有所在房间")
+        return obj["at"]
+    locations = _find_locations_in_text(phrase, scene)
+    if locations:
+        return _unique([loc for _, loc in locations], phrase)
+    if _THERE_RE.search(phrase):
+        if last_location is None:
+            raise _UnresolvedGoal(f"“{phrase}”缺少先前提到的地点")
+        return last_location
+    if any(w in phrase for w in ("给我", "我这", "这儿", "这里", "回来")):
+        return user_at
+    return None
+
+
+def _inherited_cargo(subject: str, topics: list[str]) -> list[str]:
+    explicit = re.search(r"[把将](.+)", subject)
+    if explicit and not re.fullmatch(r"(?:它们?(?:俩|两个)?|这件|那件)(?:也|都|一起)?", explicit[1]):
+        raise _UnresolvedGoal(f"无法识别要搬的物体“{explicit[1]}”")
+    if len(topics) > 1 and re.search(r"它(?!们|俩)|这件|那件", subject):
+        raise _UnresolvedGoal(f"“{subject}”可能指{'、'.join(topics)}中的任意一件")
+    return topics
+
+
+def _instruction_goals(
+    instruction: str, scene: dict, discourse_aware: bool, robot_id: Optional[str],
+) -> list[dict]:
     user_at = (scene.get("people") or [{"at": "central"}])[0]["at"]
-    clauses = [c.strip() for c in _CLAUSE_SPLIT_RE.split(instruction) if c.strip()]
-
+    action, topics = _active_branch("".join(instruction.split()), scene, robot_id)
     object_goals: dict[str, str] = {}
     holding_goals: dict[str, str] = {}
+    last_location: Optional[str] = None
     robot_at_goal: Optional[str] = None
     told_user = False
     waited_s = 0
-    pending_topic_objs: list[str] = []
 
-    for clause in clauses:
-        objs = _find_objects_in_text(clause, scene)
-        locs = _find_locations_in_text(clause, scene)
-
+    for clause in filter(None, _CLAUSE_SPLIT_RE.split(action)):
         if any(w in clause for w in _SPEAK_PATTERNS):
             told_user = True
+        wait = re.search(r"(\d+)秒", clause)
+        if wait:
+            waited_s += int(wait[1])
 
-        m_wait = re.search(r"(\d+)\s*秒", clause)
-        if m_wait:
-            waited_s += int(m_wait.group(1))
-
-        # 判断本分句是否带有搬运目的地表达，但省略了前分句刚提过的宾语（零指代）
-        has_transport_verb = bool(_DEST_PREP_RE.search(clause)) or any(w in clause for w in _USER_DEST_PATTERNS)
-        effective_objs = objs
-        if not effective_objs and discourse_aware and has_transport_verb and pending_topic_objs:
-            effective_objs = list(pending_topic_objs)
-
-        if effective_objs:
-            dest_loc: Optional[str] = None
-            m_dest = _DEST_PREP_RE.search(clause)
-            if m_dest:
-                after = clause[m_dest.end() :]
-                after_locs = _find_locations_in_text(after, scene)
-                if after_locs:
-                    dest_loc = after_locs[0][1]
-                elif any(w in after for w in ("我这儿", "我这里", "我这")):
-                    dest_loc = user_at
-
-            if dest_loc is None and any(w in clause for w in _USER_DEST_PATTERNS):
-                dest_loc = user_at
-
-            if dest_loc is None and locs:
-                m_src = _SRC_PREP_RE.search(clause)
-                src_locs = {lid for _, lid in _find_locations_in_text(m_src.group(1), scene)} if m_src else set()
-                non_src = [lid for _, lid in locs if lid not in src_locs]
-                if non_src and ("到" in clause or "去" in clause or "给" in clause):
-                    dest_loc = non_src[-1]
-
-            if dest_loc is not None:
-                for oid in effective_objs:
-                    object_goals[oid] = dest_loc
+        delivery = _DELIVERY_RE.search(clause)
+        if delivery is None and "给我" in clause and not clause.startswith("给我"):
+            delivery = re.search("给(?=我)", clause)
+        # “送到水杯原本所在的房间”里的水杯描述地点，并非又一件待搬物体。
+        subject = clause[:delivery.start()] if delivery else clause
+        objs = _objects_for(subject, scene, last_location)
+        if objs:
+            topics = objs
+        if delivery or "放下" in clause:
+            cargo = objs or (_inherited_cargo(subject, topics) if discourse_aware else [])
+            target = clause[delivery.end():] if delivery else clause
+            dest = _destination(target, scene, robot_id, user_at, last_location)
+            if dest is None and delivery and any(w in clause[delivery.start():] for w in _USER_DEST_PATTERNS):
+                dest = user_at
+            if dest is None and "放下" in clause and delivery is None:
+                dest = last_location
+            if cargo and dest:
+                for oid in cargo:
+                    object_goals[oid] = dest
                     holding_goals.pop(oid, None)
-                pending_topic_objs = []
+                last_location = dest
                 if discourse_aware:
-                    # 后续的搬运交付动作已经改变了机器人位置，覆盖此前仅作为途经点的 robot_at
                     robot_at_goal = None
-            elif "拿起" in clause or "拿起来" in clause or "抓起" in clause:
-                for oid in effective_objs:
-                    if oid not in object_goals:
-                        holding_goals[oid] = oid
-                pending_topic_objs = []
-            elif discourse_aware and objs:
-                # 仅点名物体而未给出动作（如话题分句“仓库里那个很沉的工具箱”），暂存供下一分句继承
-                pending_topic_objs = list(objs)
-        else:
-            if locs and _MOVE_VERB_RE.search(clause):
-                if not m_wait:
-                    robot_at_goal = locs[-1][1]
-            elif "回来" in clause:
-                robot_at_goal = user_at
+            elif discourse_aware:
+                raise _UnresolvedGoal(f"无法确定“{clause}”中要搬的物体或送达地点")
+            elif not cargo and _find_locations_in_text(target, scene):
+                # 旧的逐分句消融将没有宾语的“挪到某地”当作机器人移动。
+                robot_at_goal = dest
+        elif any(w in clause for w in ("拿起", "抓起", "带上")):
+            cargo = objs or (_inherited_cargo(subject, topics) if discourse_aware else [])
+            if not cargo and discourse_aware:
+                raise _UnresolvedGoal(f"无法确定“{clause}”中要拿起的物体")
+            for oid in cargo:
+                holding_goals[oid] = oid
+                object_goals.pop(oid, None)
+        elif _MOVE_VERB_RE.search(clause):
+            dest = _destination(clause, scene, robot_id, user_at, last_location)
+            if dest:
+                last_location = dest
+                if not wait:
+                    robot_at_goal = dest
+            elif discourse_aware:
+                raise _UnresolvedGoal(f"无法确定“{clause}”中要前往的地点")
 
-    predicates: list[dict] = []
-    for oid, loc in object_goals.items():
-        predicates.append({"object_at": [oid, loc]})
-    for oid in holding_goals:
-        predicates.append({"holding": oid})
+    predicates = [{"object_at": [oid, loc]} for oid, loc in object_goals.items()]
+    predicates.extend({"holding": oid} for oid in holding_goals)
     if waited_s > 0:
         predicates.append({"waited_min_s": waited_s})
     if robot_at_goal is not None:
@@ -156,6 +268,19 @@ def extract_postconditions(instruction: str, scene: dict, discourse_aware: bool 
     if told_user:
         predicates.append({"told_user": True})
     return predicates
+
+
+def extract_postconditions(
+    instruction: str, scene: dict, discourse_aware: bool = True, *, robot_id: Optional[str] = None,
+) -> list[dict]:
+    """从起始场景推导目标。载重与返程依赖 robot_id，指代不明确时返回空列表。
+
+    discourse_aware=False 关闭跨分句话题继承与途经点覆盖，用于原有消融实验。
+    """
+    try:
+        return _instruction_goals(instruction, scene, discourse_aware, robot_id)
+    except _UnresolvedGoal:
+        return []
 
 
 def simulate_on_copy(
@@ -231,7 +356,10 @@ def verify_instruction_outcome(
     discourse_aware: bool = True,
 ) -> list[str]:
     """方案 3（独立指令契约核对）：从原始指令独立抽取预期后置条件并核对执行后世界状态。"""
-    inferred_goal = extract_postconditions(instruction, scene, discourse_aware=discourse_aware)
+    try:
+        inferred_goal = _instruction_goals(instruction, scene, discourse_aware, robot_id)
+    except _UnresolvedGoal as exc:
+        return [str(exc)]
     if not inferred_goal:
         return ["未能从指令中提取出明确的可验证目标状态"]
     ok, missing = goal_satisfied(world, robot_id, inferred_goal)
@@ -272,25 +400,27 @@ def plan_with_post_verify(
     若发现“每步合法但结果不对”，把差错原因拼进补充提示让 planner 重做一次。
     """
     prompt = instruction
-    last_plan: dict = {"feasible": False, "steps": [], "reason": "未生成计划"}
+    feedback = "没有生成通过核验的计划"
     for attempt in range(max_retries + 1):
-        plan = planner(prompt, robot_id, skills, scene)
-        last_plan = plan
-        if not isinstance(plan, dict) or C.schema_errors(plan, "plan") or not plan["feasible"]:
+        plan = planner(prompt, robot_id, skills, copy.deepcopy(scene))
+        if not isinstance(plan, dict) or C.schema_errors(plan, "plan"):
+            errors = ["规划器返回的计划格式不合法"]
+        elif not plan["feasible"]:
             return plan
-
-        pre_errs = validate_plan(plan, skills, scene, robot_id, skills_dirs=skills_dirs)
-        if pre_errs:
-            feedback = "；".join(pre_errs)
         else:
-            _, sim_world, _ = simulate_on_copy(
-                scene, robot_id, plan["steps"], skills, skills_dirs=skills_dirs
-            )
-            post_errs = verify_instruction_outcome(instruction, sim_world, robot_id, scene)
-            if not post_errs:
-                return plan
-            feedback = "；".join(post_errs)
+            errors = validate_plan(plan, skills, scene, robot_id, skills_dirs=skills_dirs)
+            if not errors:
+                ok, sim_world, error = simulate_on_copy(
+                    scene, robot_id, plan["steps"], skills, skills_dirs=skills_dirs
+                )
+                if ok:
+                    errors = verify_instruction_outcome(instruction, sim_world, robot_id, scene)
+                else:
+                    errors = [error or "沙盒执行失败"]
+        if not errors:
+            return plan
+        feedback = "；".join(errors)
 
         if attempt < max_retries:
             prompt = f"{instruction}（注意：上一次计划存在错误——{feedback}，请修正并确保最终状态达标）"
-    return last_plan
+    return {"feasible": False, "steps": [], "reason": f"未生成通过核验的计划。{feedback}"}

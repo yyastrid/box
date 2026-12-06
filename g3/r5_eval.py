@@ -341,7 +341,7 @@ def run_mutation_suite(
     skills: list[dict],
     records: Optional[list[dict]] = None,
 ) -> dict[str, Any]:
-    """实验 5：在原始 40 条指令的确定性变异集上，对比仅前校验 / 数据集真值上界 / 无标注独立核对器。"""
+    """比较一组指令的可行参考计划及其变异，以数据标注判定每个计划实际是否达标。"""
     by_split: dict[str, dict[str, Any]] = {}
     missed_cases: list[dict[str, Any]] = []
 
@@ -425,7 +425,7 @@ def run_mutation_suite(
                                 "instruction": item["instruction"],
                                 "missing_dataset_goal": oracle_res["missing"],
                                 "inferred_postconditions": extract_postconditions(
-                                    item["instruction"], scene, discourse_aware=True
+                                    item["instruction"], scene, robot_id=item["robot"]
                                 ),
                             }
                         )
@@ -468,7 +468,9 @@ def run_evaluation(mutation_cases: Optional[list[dict]] = None) -> dict[str, Any
         for prefix, count in (("s", 8), ("m", 12), ("c", 10), ("i", 10))
         for i in range(1, count + 1)
     }
-    instructions = [item for item in C.load_instructions() if item["id"] in original_ids]
+    all_instructions = C.load_instructions()
+    instructions = [item for item in all_instructions if item["id"] in original_ids]
+    r1_instructions = [item for item in all_instructions if item["id"].startswith("g3_r1_")]
 
     # ---- 实验 1：真实朴素基线 keyword_plan 在 40 条官方指令上的静默假阳性分析 ----
     kw_silent_errors = []
@@ -644,6 +646,7 @@ def run_evaluation(mutation_cases: Optional[list[dict]] = None) -> dict[str, Any
             "replan_triggered": f"{replan_calls}/{len(silent_suite)}",
         },
         "exp5_mutation_suite": exp5_mutation,
+        "exp6_r1_complex_instructions": run_mutation_suite(r1_instructions, scene, skills),
     }
 
 
