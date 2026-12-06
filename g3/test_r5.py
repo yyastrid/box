@@ -134,3 +134,29 @@ def test_one_delivery_with_extra_goals_can_bid_and_must_fulfil_the_whole_annotat
     assert result["state"]["objects"]["cup"] == "central"
     assert result["error_code"] == E_GOAL_MISMATCH
     assert result["verification"] == {"source": "goal", "ok": False, "missing": ["未满足后置条件 told_user=True"]}
+
+
+@pytest.mark.parametrize("extra_steps,ok", [
+    ([], False),
+    ([{"skill": "wait", "args": {"seconds": 10}}, {"skill": "speak", "args": {"text": "已送达"}}], True),
+])
+def test_spec_task_still_enforces_side_goals_from_chinese_text(extra_steps, ok):
+    """即使子任务只附带了 {object, to} 的 spec，原话里的等待和通知要求也不能被漏检。"""
+    scene = C.load_scene()
+    task = {
+        "task_id": "t_spec_side",
+        "text": "把仓库的红色箱子送到A实验室，原地等10秒，完成后通知我",
+        "spec": {"object": "red_box", "to": "lab_a"},
+    }
+
+    def planner(instruction, robot, skills, snapshot):
+        steps = spec_plan(task["spec"], snapshot) + extra_steps
+        return {"feasible": True, "steps": steps, "reason": "测试 spec 附加条件"}
+
+    result = _box_result(task, planner, World(scene))
+    assert result["state"]["objects"]["red_box"] == "lab_a"
+    assert result["ok"] is ok
+    assert result["error_code"] == (None if ok else E_GOAL_MISMATCH)
+    assert result["verification"]["source"] == "spec"
+    if not ok:
+        assert len(result["verification"]["missing"]) == 2

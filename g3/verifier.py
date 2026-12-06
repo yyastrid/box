@@ -407,6 +407,12 @@ class VerificationTarget:
             obj, dest = self.goal[0]["object_at"]
             delivery = verify_delivery(world, {"object": obj, "to": dest})
             missing = [] if delivery["ok"] else [f"期望物体 {obj} 在 {dest}，实际在 {delivery['actual']!r}"]
+            if len(self.goal) > 1:
+                sliced = world
+                if log_start:
+                    sliced = copy.copy(world)
+                    sliced.log = world.log[log_start:]
+                missing.extend(_goal_errors(sliced, robot_id, self.goal[1:]))
         else:
             if log_start:
                 # 同一盒子连续接单时，前一单的发言和等待不能抵扣本单的要求。
@@ -449,8 +455,41 @@ def instruction_text(task: str | dict) -> str:
     return task if isinstance(task, str) else task.get("text") or task.get("instruction", "")
 
 
+def _spec_side_goals(text: str, scene: dict, robot_id: str) -> list[dict]:
+    """单件送达 spec 只表达 {object, to}；若原句还要求等待、汇报或送完返程，一并补入验收条件。"""
+    cleaned = "".join(text.split())
+    if not cleaned:
+        return []
+    try:
+        inferred = _instruction_goals(cleaned, scene, True, robot_id)
+    except _UnresolvedGoal:
+        inferred = []
+    if inferred:
+        has_delivery = any("object_at" in g for g in inferred)
+        extras: list[dict] = []
+        for g in inferred:
+            if "waited_min_s" in g or "told_user" in g:
+                extras.append(g)
+            elif "robot_at" in g and has_delivery:
+                extras.append(g)
+        return extras
+
+    try:
+        branch_text, _ = _active_branch(cleaned, scene, robot_id)
+    except _UnresolvedGoal:
+        branch_text = cleaned
+    waited_s = sum(int(m[1]) for m in re.finditer(r"(\d+)秒", branch_text))
+    told_user = any(w in branch_text for w in _SPEAK_PATTERNS)
+    extras = []
+    if waited_s > 0:
+        extras.append({"waited_min_s": waited_s})
+    if told_user:
+        extras.append({"told_user": True})
+    return extras
+
+
 def select_verification_target(task: str | dict, robot_id: str, scene: dict) -> VerificationTarget:
-    """仅使用任务方随本次任务提供的标注，按完整 goal、单件送达 spec、中文指令的顺序选取。"""
+    """仅使用任务方随本次任务提供的标注，按完整 goal、送达 spec（补全原句附加条件）、中文指令的顺序选取。"""
     if not any(r["id"] == robot_id for r in scene.get("robots", [])):
         return VerificationTarget("robot", [], f"任务场景中没有机器人 {robot_id}")
     if isinstance(task, dict):
@@ -468,7 +507,10 @@ def select_verification_target(task: str | dict, robot_id: str, scene: dict) -> 
             if not isinstance(spec, dict):
                 return VerificationTarget("spec", [], "中央送达标注 spec 应包含 object 和 to")
             goal = [{"object_at": [spec.get("object"), spec.get("to")]}]
-            return VerificationTarget("spec", goal, _annotation_error(goal, scene))
+            error = _annotation_error(goal, scene)
+            if not error:
+                goal.extend(_spec_side_goals(instruction_text(task), scene, robot_id))
+            return VerificationTarget("spec", goal, error)
 
     try:
         goal = _instruction_goals(instruction_text(task), scene, True, robot_id)

@@ -2,7 +2,7 @@
   "meta": {
     "experiment": "g3_r5_verify",
     "machine": "Windows 11 (AMD64) / Python 3.14.3",
-    "time": "2026-12-06 17:47:34",
+    "time": "2026-12-06 19:29:25",
     "command": "uv run --offline python -m g3.r5_eval --out results/g3/r5_eval_results.json"
   },
   "exp1_keyword_baseline_silent_errors": {
@@ -167,6 +167,7 @@
     "pre_validator_recall": "0/20",
     "spec_verifier_recall_overall": "10/20",
     "spec_verifier_recall_when_spec_present": "10/12",
+    "spec_plus_text_recall_when_spec_present": "12/12",
     "self_contract_recall": "7/20",
     "indep_post_verifier_recall": "20/20",
     "by_fault_type": {
@@ -174,6 +175,7 @@
         "total": 4,
         "pre_validator": 0,
         "spec_check": 4,
+        "spec_plus_text": 4,
         "self_contract": 4,
         "indep_post_verify": 4
       },
@@ -181,6 +183,7 @@
         "total": 4,
         "pre_validator": 0,
         "spec_check": 3,
+        "spec_plus_text": 3,
         "self_contract": 0,
         "indep_post_verify": 4
       },
@@ -188,6 +191,7 @@
         "total": 4,
         "pre_validator": 0,
         "spec_check": 0,
+        "spec_plus_text": 0,
         "self_contract": 0,
         "indep_post_verify": 4
       },
@@ -195,6 +199,7 @@
         "total": 4,
         "pre_validator": 0,
         "spec_check": 3,
+        "spec_plus_text": 3,
         "self_contract": 3,
         "indep_post_verify": 4
       },
@@ -202,6 +207,7 @@
         "total": 4,
         "pre_validator": 0,
         "spec_check": 0,
+        "spec_plus_text": 2,
         "self_contract": 0,
         "indep_post_verify": 4
       }

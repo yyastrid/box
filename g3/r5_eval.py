@@ -21,6 +21,7 @@ from .validator import validate_plan
 from .verifier import (
     extract_postconditions,
     plan_with_post_verify,
+    select_verification_target,
     simulate_on_copy,
     verify_goal,
     verify_instruction_outcome,
@@ -507,6 +508,7 @@ def run_evaluation(mutation_cases: Optional[list[dict]] = None) -> dict[str, Any
     silent_suite = build_silent_failure_suite()
     pre_detected = 0
     spec_detected = 0
+    spec_fused_detected = 0
     spec_applicable = 0
     self_detected = 0
     indep_detected = 0
@@ -515,7 +517,15 @@ def run_evaluation(mutation_cases: Optional[list[dict]] = None) -> dict[str, Any
     for case in silent_suite:
         ft = case["fault_type"]
         stat = by_fault_type.setdefault(
-            ft, {"total": 0, "pre_validator": 0, "spec_check": 0, "self_contract": 0, "indep_post_verify": 0}
+            ft,
+            {
+                "total": 0,
+                "pre_validator": 0,
+                "spec_check": 0,
+                "spec_plus_text": 0,
+                "self_contract": 0,
+                "indep_post_verify": 0,
+            },
         )
         stat["total"] += 1
 
@@ -537,6 +547,12 @@ def run_evaluation(mutation_cases: Optional[list[dict]] = None) -> dict[str, Any
             if verify_subtask_spec(w_after, case["robot"], case["spec"]):
                 spec_detected += 1
                 stat["spec_check"] += 1
+            fused_target = select_verification_target(
+                {"text": case["instruction"], "spec": case["spec"]}, case["robot"], scene
+            )
+            if not fused_target.check(w_after, case["robot"])["ok"]:
+                spec_fused_detected += 1
+                stat["spec_plus_text"] += 1
 
         if verify_self_contract(w_after, case["robot"], case["model_self_goal"]):
             self_detected += 1
@@ -626,6 +642,7 @@ def run_evaluation(mutation_cases: Optional[list[dict]] = None) -> dict[str, Any
             "pre_validator_recall": f"{pre_detected}/{len(silent_suite)}",
             "spec_verifier_recall_overall": f"{spec_detected}/{len(silent_suite)}",
             "spec_verifier_recall_when_spec_present": f"{spec_detected}/{spec_applicable}",
+            "spec_plus_text_recall_when_spec_present": f"{spec_fused_detected}/{spec_applicable}",
             "self_contract_recall": f"{self_detected}/{len(silent_suite)}",
             "indep_post_verifier_recall": f"{indep_detected}/{len(silent_suite)}",
             "by_fault_type": by_fault_type,
